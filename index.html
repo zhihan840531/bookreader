@@ -1,1 +1,692 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>藏書閣 · 個人電子圖書館</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/epub.js/0.3.93/epub.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Literata:ital,wght@0,400;0,600;1,400&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+
+:root{
+  --ink:#1B2430;
+  --ink-soft:#3A4658;
+  --parchment:#F3ECDD;
+  --parchment-deep:#E8DDC6;
+  --teal:#2F6F5E;
+  --teal-deep:#205043;
+  --gold:#B8894B;
+  --coral:#E4572E;
+  --line:#D8CDB2;
+  --white:#FFFDF8;
+}
+*{box-sizing:border-box;}
+body{margin:0;font-family:'IBM Plex Sans',sans-serif;background:var(--ink);color:var(--parchment);}
+h1,h2,h3,.display{font-family:'Fraunces',serif;}
+
+/* ---------- LIBRARY VIEW ---------- */
+#library{min-height:100vh;padding:32px 20px 100px;}
+.lib-header{display:flex;flex-direction:column;gap:4px;margin-bottom:28px;}
+.lib-eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--gold);font-weight:600;}
+.lib-title{font-size:28px;font-weight:700;margin:0;color:var(--white);}
+.lib-sub{font-size:13px;color:#9AA3B2;margin-top:2px;}
+
+.import-btn{
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  width:100%;padding:14px;margin-bottom:28px;border-radius:10px;
+  background:var(--teal);color:var(--white);border:none;font-size:15px;font-weight:600;
+  font-family:'IBM Plex Sans',sans-serif;cursor:pointer;
+}
+.import-btn:active{background:var(--teal-deep);}
+
+.shelf{display:flex;gap:10px;overflow-x:auto;padding:14px 4px 20px;scroll-snap-type:x proximity;}
+.spine{
+  scroll-snap-align:start;
+  flex:0 0 auto;width:52px;height:220px;border-radius:4px 8px 8px 4px;
+  display:flex;align-items:center;justify-content:center;
+  cursor:pointer;position:relative;box-shadow:2px 3px 8px rgba(0,0,0,.4);
+  border-left:3px solid rgba(255,255,255,.15);
+}
+.spine span{
+  writing-mode:vertical-rl;text-orientation:mixed;font-family:'Fraunces',serif;
+  font-size:14px;font-weight:600;color:var(--white);letter-spacing:.02em;
+  max-height:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.spine .progress-tick{
+  position:absolute;bottom:6px;left:0;right:0;height:3px;background:rgba(255,255,255,.2);
+  margin:0 6px;border-radius:2px;overflow:hidden;
+}
+.spine .progress-tick i{display:block;height:100%;background:var(--gold);}
+
+.empty-state{
+  text-align:center;padding:60px 20px;color:#8993A4;border:1px dashed #3A4658;border-radius:12px;
+}
+.empty-state .display{font-size:20px;color:var(--parchment);margin-bottom:6px;}
+.empty-state p{font-size:13px;line-height:1.6;}
+
+.section-label{font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:var(--gold);font-weight:600;margin:24px 0 10px;}
+
+.book-list-row{
+  display:flex;align-items:center;gap:12px;padding:12px 6px;border-bottom:1px solid #2A3444;
+  cursor:pointer;
+}
+.book-list-row .swatch{width:8px;height:36px;border-radius:3px;flex-shrink:0;}
+.book-list-row .meta{flex:1;min-width:0;}
+.book-list-row .meta .t{font-family:'Fraunces',serif;font-size:15px;color:var(--white);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.book-list-row .meta .a{font-size:12px;color:#8993A4;margin-top:2px;}
+.book-list-row .pct{font-size:12px;color:var(--gold);font-weight:600;}
+.book-list-row .del{background:none;border:none;color:#5A6478;font-size:18px;padding:4px 8px;cursor:pointer;}
+
+/* ---------- READER VIEW ---------- */
+#reader-view{display:none;position:fixed;inset:0;background:var(--parchment);z-index:10;flex-direction:column;}
+#reader-view.active{display:flex;}
+.reader-topbar{
+  display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--ink);color:var(--parchment);
+  flex-shrink:0;
+}
+.reader-topbar button{background:none;border:none;color:var(--parchment);font-size:20px;cursor:pointer;padding:4px 6px;}
+.reader-topbar .book-title{flex:1;font-family:'Fraunces',serif;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
+#viewer-wrap{flex:1;position:relative;overflow:hidden;}
+#viewer{width:100%;height:100%;}
+
+.nav-zone{position:absolute;top:0;bottom:60px;width:15%;z-index:2;background:transparent;border:none;}
+.nav-zone.left{left:0;}
+.nav-zone.right{right:0;}
+
+.reader-bottombar{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:8px 14px;background:var(--white);border-top:1px solid var(--line);flex-shrink:0;
+}
+.reader-bottombar .progress-text{font-size:11px;color:var(--ink-soft);}
+.slider{flex:1;}
+
+/* selection popup */
+#sel-popup{
+  position:fixed;display:none;z-index:50;background:var(--ink);border-radius:10px;padding:8px;
+  box-shadow:0 6px 20px rgba(0,0,0,.35);gap:6px;
+}
+#sel-popup.active{display:flex;}
+.swatch-btn{width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.3);cursor:pointer;}
+#sel-popup .note-btn{
+  width:26px;height:26px;border-radius:50%;background:var(--ink-soft);border:2px solid rgba(255,255,255,.3);
+  color:var(--parchment);font-size:13px;cursor:pointer;
+}
+
+/* settings panel */
+#settings-panel{
+  position:fixed;inset:auto 0 0 0;background:var(--white);border-radius:16px 16px 0 0;
+  padding:18px 18px 26px;z-index:40;transform:translateY(100%);transition:transform .25s ease;
+  box-shadow:0 -6px 20px rgba(0,0,0,.25);max-height:70vh;overflow-y:auto;
+}
+#settings-panel.active{transform:translateY(0);}
+#panel-overlay{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:35;display:none;}
+#panel-overlay.active{display:block;}
+.panel-handle{width:36px;height:4px;background:var(--line);border-radius:2px;margin:0 auto 16px;}
+.panel-title{font-family:'Fraunces',serif;font-size:16px;font-weight:600;color:var(--ink);margin-bottom:14px;}
+.row{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;}
+.row label{font-size:13px;color:var(--ink-soft);}
+.theme-swatches,.font-controls{display:flex;gap:8px;}
+.theme-swatch{width:32px;height:32px;border-radius:50%;border:2px solid var(--line);cursor:pointer;}
+.font-controls button{width:34px;height:34px;border-radius:8px;border:1px solid var(--line);background:var(--white);font-size:16px;cursor:pointer;}
+
+/* note editor */
+#note-editor{
+  position:fixed;inset:auto 0 0 0;background:var(--white);border-radius:16px 16px 0 0;
+  padding:18px;z-index:45;transform:translateY(100%);transition:transform .25s ease;box-shadow:0 -6px 20px rgba(0,0,0,.25);
+}
+#note-editor.active{transform:translateY(0);}
+#note-editor textarea{
+  width:100%;min-height:100px;border:1px solid var(--line);border-radius:8px;padding:10px;
+  font-family:'IBM Plex Sans',sans-serif;font-size:14px;resize:vertical;color:var(--ink);
+}
+.note-quote{font-family:'Literata',serif;font-style:italic;font-size:13px;color:var(--ink-soft);
+  border-left:3px solid var(--gold);padding-left:10px;margin-bottom:10px;max-height:70px;overflow-y:auto;}
+.editor-actions{display:flex;gap:8px;margin-top:12px;}
+.editor-actions button{flex:1;padding:12px;border-radius:8px;border:none;font-size:14px;font-weight:600;cursor:pointer;}
+.btn-save{background:var(--teal);color:var(--white);}
+.btn-delete{background:#F4E4DE;color:#B23A1F;}
+
+/* notes list view */
+#notes-panel{
+  position:fixed;inset:0;background:var(--parchment);z-index:42;display:none;flex-direction:column;
+}
+#notes-panel.active{display:flex;}
+.notes-top{display:flex;align-items:center;gap:10px;padding:14px;background:var(--ink);color:var(--parchment);}
+.notes-top button{background:none;border:none;color:var(--parchment);font-size:20px;cursor:pointer;}
+.notes-top .display{flex:1;font-size:15px;}
+.notes-list{flex:1;overflow-y:auto;padding:14px;}
+.note-card{background:var(--white);border-radius:10px;padding:12px 14px;margin-bottom:10px;border-left:4px solid var(--gold);}
+.note-card .quote{font-family:'Literata',serif;font-size:14px;color:var(--ink);line-height:1.5;}
+.note-card .content{font-size:13px;color:var(--ink-soft);margin-top:6px;}
+.note-card .jump{font-size:11px;color:var(--teal);margin-top:8px;display:inline-block;cursor:pointer;font-weight:600;}
+.export-btn{
+  margin:0 14px 14px;padding:12px;border-radius:8px;border:1px solid var(--teal);background:none;
+  color:var(--teal);font-weight:600;font-size:13px;cursor:pointer;
+}
+
+#loading{position:fixed;inset:0;background:var(--ink);color:var(--parchment);display:none;align-items:center;justify-content:center;z-index:60;font-family:'Fraunces',serif;font-size:15px;}
+#loading.active{display:flex;}
+
+#file-input{display:none;}
+</style>
+</head>
+<body>
+
+<div id="library">
+  <div class="lib-header">
+    <div class="lib-eyebrow">私人藏書</div>
+    <h1 class="lib-title">藏書閣</h1>
+    <div class="lib-sub">匯入 EPUB，畫重點、貼便條，隨時回到上次讀到的那一頁</div>
+  </div>
+
+  <button class="import-btn" onclick="document.getElementById('file-input').click()">＋ 匯入 EPUB 電子書</button>
+  <input type="file" id="file-input" accept=".epub" onchange="handleImport(event)">
+
+  <div id="shelf-wrap"></div>
+  <div id="list-wrap"></div>
+</div>
+
+<div id="reader-view">
+  <div class="reader-topbar">
+    <button onclick="closeReader()">←</button>
+    <div class="book-title" id="reader-book-title"></div>
+    <button onclick="openNotesPanel()">🗒</button>
+    <button onclick="openSettings()">Aa</button>
+  </div>
+  <div id="viewer-wrap">
+    <div id="viewer"></div>
+    <button class="nav-zone left" onclick="prevPage()"></button>
+    <button class="nav-zone right" onclick="nextPage()"></button>
+  </div>
+  <div class="reader-bottombar">
+    <span class="progress-text" id="progress-text">0%</span>
+    <input type="range" class="slider" id="progress-slider" min="0" max="1000" value="0">
+  </div>
+</div>
+
+<div id="sel-popup">
+  <button class="swatch-btn" style="background:#F2E76B" onclick="applyHighlight('#F2E76B')"></button>
+  <button class="swatch-btn" style="background:#8FD4C1" onclick="applyHighlight('#8FD4C1')"></button>
+  <button class="swatch-btn" style="background:#F3B6C4" onclick="applyHighlight('#F3B6C4')"></button>
+  <button class="note-btn" onclick="openNoteEditorFromSelection()">✎</button>
+</div>
+
+<div id="panel-overlay" onclick="closeSettings()"></div>
+<div id="settings-panel">
+  <div class="panel-handle"></div>
+  <div class="panel-title">閱讀設定</div>
+  <div class="row">
+    <label>主題</label>
+    <div class="theme-swatches">
+      <div class="theme-swatch" style="background:#F3ECDD" onclick="setReaderTheme('parchment')"></div>
+      <div class="theme-swatch" style="background:#FFFFFF" onclick="setReaderTheme('white')"></div>
+      <div class="theme-swatch" style="background:#1B2430" onclick="setReaderTheme('dark')"></div>
+    </div>
+  </div>
+  <div class="row">
+    <label>字級</label>
+    <div class="font-controls">
+      <button onclick="changeFont(-1)">A-</button>
+      <button onclick="changeFont(1)">A+</button>
+    </div>
+  </div>
+</div>
+
+<div id="note-editor">
+  <div class="panel-handle"></div>
+  <div class="note-quote" id="note-quote-text"></div>
+  <textarea id="note-text" placeholder="寫下你的想法、便條內容…"></textarea>
+  <div class="editor-actions">
+    <button class="btn-delete" id="note-delete-btn" onclick="deleteCurrentNote()" style="display:none;">刪除</button>
+    <button class="btn-save" onclick="saveCurrentNote()">儲存</button>
+  </div>
+</div>
+
+<div id="notes-panel">
+  <div class="notes-top">
+    <button onclick="closeNotesPanel()">←</button>
+    <div class="display">筆記與畫線</div>
+  </div>
+  <button class="export-btn" onclick="exportNotesMarkdown()">匯出成 Markdown</button>
+  <div class="notes-list" id="notes-list"></div>
+</div>
+
+<div id="loading">處理中…</div>
+
+<script>
+/* ---------------- IndexedDB setup ---------------- */
+let db;
+const DB_NAME = 'library-db';
+const DB_VERSION = 1;
+
+function openDB(){
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = (e) => {
+      const d = e.target.result;
+      if(!d.objectStoreNames.contains('books')) d.createObjectStore('books', {keyPath:'id'});
+      if(!d.objectStoreNames.contains('annotations')) d.createObjectStore('annotations', {keyPath:'id'});
+      if(!d.objectStoreNames.contains('progress')) d.createObjectStore('progress', {keyPath:'bookId'});
+    };
+    req.onsuccess = (e) => { db = e.target.result; resolve(db); };
+    req.onerror = (e) => reject(e);
+  });
+}
+function idbPut(store, val){
+  return new Promise((res, rej) => {
+    const tx = db.transaction(store, 'readwrite');
+    tx.objectStore(store).put(val);
+    tx.oncomplete = () => res();
+    tx.onerror = (e) => rej(e);
+  });
+}
+function idbDelete(store, key){
+  return new Promise((res, rej) => {
+    const tx = db.transaction(store, 'readwrite');
+    tx.objectStore(store).delete(key);
+    tx.oncomplete = () => res();
+    tx.onerror = (e) => rej(e);
+  });
+}
+function idbGetAll(store){
+  return new Promise((res, rej) => {
+    const tx = db.transaction(store, 'readonly');
+    const req = tx.objectStore(store).getAll();
+    req.onsuccess = () => res(req.result);
+    req.onerror = (e) => rej(e);
+  });
+}
+function idbGet(store, key){
+  return new Promise((res, rej) => {
+    const tx = db.transaction(store, 'readonly');
+    const req = tx.objectStore(store).get(key);
+    req.onsuccess = () => res(req.result);
+    req.onerror = (e) => rej(e);
+  });
+}
+
+/* ---------------- State ---------------- */
+let books = [];
+let currentBook = null;   // epub.js Book instance
+let currentRendition = null;
+let currentBookId = null;
+let currentBookMeta = null;
+let allAnnotations = [];  // annotations for current book
+let pendingSelection = null; // {cfiRange, text}
+let editingAnnotationId = null;
+const spineColors = ['#2F6F5E','#B8894B','#4A6FA5','#8C5A8C','#B0543B','#3F7D63','#6B5B95'];
+
+/* ---------------- Init ---------------- */
+async function init(){
+  await openDB();
+  books = await idbGetAll('books');
+  renderLibrary();
+}
+init();
+
+function colorForId(id){
+  let h = 0;
+  for(let i=0;i<id.length;i++) h = id.charCodeAt(i) + ((h<<5)-h);
+  return spineColors[Math.abs(h) % spineColors.length];
+}
+
+/* ---------------- Import ---------------- */
+async function handleImport(e){
+  const file = e.target.files[0];
+  if(!file) return;
+  document.getElementById('loading').classList.add('active');
+  try{
+    const arrayBuffer = await file.arrayBuffer();
+    const tempBook = ePub(arrayBuffer);
+    await tempBook.ready;
+    const meta = await tempBook.loaded.metadata;
+    const id = 'book_' + Date.now();
+    const record = {
+      id,
+      title: meta.title || file.name.replace('.epub',''),
+      author: meta.creator || '未知作者',
+      data: arrayBuffer,
+      addedAt: Date.now()
+    };
+    await idbPut('books', record);
+    books.push(record);
+    renderLibrary();
+  }catch(err){
+    alert('匯入失敗，請確認是有效的 EPUB 檔案：' + err.message);
+  }
+  document.getElementById('loading').classList.remove('active');
+  e.target.value = '';
+}
+
+/* ---------------- Library rendering ---------------- */
+async function renderLibrary(){
+  const shelfWrap = document.getElementById('shelf-wrap');
+  const listWrap = document.getElementById('list-wrap');
+  if(books.length === 0){
+    shelfWrap.innerHTML = '';
+    listWrap.innerHTML = `<div class="empty-state">
+      <div class="display">書架還是空的</div>
+      <p>從你的裝置匯入 EPUB 檔案，<br>開始建立你的私人藏書閣。</p>
+    </div>`;
+    return;
+  }
+  const progresses = await idbGetAll('progress');
+  const progMap = {};
+  progresses.forEach(p => progMap[p.bookId] = p.percent || 0);
+
+  shelfWrap.innerHTML = '<div class="section-label">書架</div><div class="shelf" id="shelf"></div>';
+  const shelf = document.getElementById('shelf');
+  books.forEach(b => {
+    const pct = progMap[b.id] || 0;
+    const el = document.createElement('div');
+    el.className = 'spine';
+    el.style.background = colorForId(b.id);
+    el.onclick = () => openBook(b.id);
+    el.innerHTML = `<span>${escapeHtml(b.title)}</span>
+      <div class="progress-tick"><i style="width:${Math.round(pct*100)}%"></i></div>`;
+    shelf.appendChild(el);
+  });
+
+  listWrap.innerHTML = '<div class="section-label">全部書籍</div>';
+  books.slice().sort((a,b)=>b.addedAt-a.addedAt).forEach(b => {
+    const pct = Math.round((progMap[b.id]||0)*100);
+    const row = document.createElement('div');
+    row.className = 'book-list-row';
+    row.innerHTML = `
+      <div class="swatch" style="background:${colorForId(b.id)}"></div>
+      <div class="meta" onclick="openBook('${b.id}')">
+        <div class="t">${escapeHtml(b.title)}</div>
+        <div class="a">${escapeHtml(b.author)}</div>
+      </div>
+      <div class="pct">${pct}%</div>
+      <button class="del" onclick="deleteBook(event,'${b.id}')">×</button>
+    `;
+    listWrap.appendChild(row);
+  });
+}
+
+async function deleteBook(e, id){
+  e.stopPropagation();
+  if(!confirm('確定要刪除這本書嗎？筆記與畫線也會一併刪除。')) return;
+  await idbDelete('books', id);
+  await idbDelete('progress', id);
+  const notes = await idbGetAll('annotations');
+  for(const n of notes){ if(n.bookId === id) await idbDelete('annotations', n.id); }
+  books = books.filter(b => b.id !== id);
+  renderLibrary();
+}
+
+function escapeHtml(s){
+  const d = document.createElement('div');
+  d.textContent = s || '';
+  return d.innerHTML;
+}
+
+/* ---------------- Reader ---------------- */
+async function openBook(id){
+  document.getElementById('loading').classList.add('active');
+  currentBookId = id;
+  currentBookMeta = books.find(b => b.id === id);
+  document.getElementById('reader-book-title').textContent = currentBookMeta.title;
+
+  currentBook = ePub(currentBookMeta.data.slice ? currentBookMeta.data.slice(0) : currentBookMeta.data);
+  document.getElementById('viewer').innerHTML = '';
+  currentRendition = currentBook.renderTo('viewer', {
+    width:'100%', height:'100%', spread:'none'
+  });
+
+  allAnnotations = (await idbGetAll('annotations')).filter(a => a.bookId === id);
+
+  const progress = await idbGet('progress', id);
+  const startCfi = progress ? progress.cfi : undefined;
+  await currentRendition.display(startCfi);
+
+  applyReaderTheme(progress && progress.theme || 'parchment');
+  applyFontSize(progress && progress.fontSize || 100);
+
+  currentRendition.on('relocated', onRelocated);
+  currentRendition.on('selected', onTextSelected);
+
+  currentBook.ready.then(() => currentBook.locations.generate(1000)).then(() => {
+    redrawHighlights();
+  });
+
+  document.getElementById('reader-view').classList.add('active');
+  document.getElementById('loading').classList.remove('active');
+}
+
+function closeReader(){
+  document.getElementById('reader-view').classList.remove('active');
+  if(currentRendition){ currentRendition.destroy(); currentRendition = null; }
+  currentBook = null;
+  renderLibrary();
+}
+
+function prevPage(){ if(currentRendition) currentRendition.prev(); }
+function nextPage(){ if(currentRendition) currentRendition.next(); }
+
+async function onRelocated(location){
+  const percent = currentBook.locations.length() ? currentBook.locations.percentageFromCfi(location.start.cfi) : 0;
+  document.getElementById('progress-text').textContent = Math.round(percent*100) + '%';
+  document.getElementById('progress-slider').value = Math.round(percent*1000);
+  await idbPut('progress', {
+    bookId: currentBookId,
+    cfi: location.start.cfi,
+    percent,
+    theme: currentReaderTheme,
+    fontSize: currentFontSize,
+    updatedAt: Date.now()
+  });
+}
+
+document.getElementById('progress-slider').addEventListener('change', (e) => {
+  if(!currentBook || !currentBook.locations.length()) return;
+  const percent = e.target.value / 1000;
+  const cfi = currentBook.locations.cfiFromPercentage(percent);
+  currentRendition.display(cfi);
+});
+
+/* ---------------- Selection -> highlight / note ---------------- */
+function onTextSelected(cfiRange, contents){
+  currentBook.getRange(cfiRange).then(range => {
+    const text = range.toString();
+    pendingSelection = {cfiRange, text};
+    const rect = range.getBoundingClientRect();
+    const iframeRect = document.querySelector('#viewer iframe').getBoundingClientRect();
+    const popup = document.getElementById('sel-popup');
+    popup.style.left = Math.min(window.innerWidth-160, iframeRect.left + rect.left) + 'px';
+    popup.style.top = Math.max(10, iframeRect.top + rect.top - 46) + 'px';
+    popup.classList.add('active');
+  });
+}
+
+document.getElementById('viewer').addEventListener('click', () => {
+  document.getElementById('sel-popup').classList.remove('active');
+});
+
+async function applyHighlight(color){
+  if(!pendingSelection) return;
+  const id = 'note_' + Date.now();
+  const ann = {
+    id, bookId: currentBookId, cfiRange: pendingSelection.cfiRange,
+    text: pendingSelection.text, color, note: '', type: 'highlight', createdAt: Date.now()
+  };
+  await idbPut('annotations', ann);
+  allAnnotations.push(ann);
+  drawHighlight(ann);
+  document.getElementById('sel-popup').classList.remove('active');
+  clearSelection();
+}
+
+function drawHighlight(ann){
+  currentRendition.annotations.add('highlight', ann.cfiRange, {}, () => {
+    if(ann.note) openNoteEditorForAnnotation(ann.id);
+  }, 'hl-'+ann.id, {'fill': ann.color, 'fill-opacity':'0.55', 'mix-blend-mode':'multiply'});
+}
+
+function redrawHighlights(){
+  allAnnotations.forEach(ann => drawHighlight(ann));
+}
+
+function clearSelection(){
+  pendingSelection = null;
+  try{
+    const iframe = document.querySelector('#viewer iframe');
+    iframe.contentWindow.getSelection().removeAllRanges();
+  }catch(e){}
+}
+
+/* ---------------- Note editor (sticky notes) ---------------- */
+function openNoteEditorFromSelection(){
+  if(!pendingSelection) return;
+  document.getElementById('sel-popup').classList.remove('active');
+  editingAnnotationId = null;
+  document.getElementById('note-quote-text').textContent = pendingSelection.text;
+  document.getElementById('note-text').value = '';
+  document.getElementById('note-delete-btn').style.display = 'none';
+  document.getElementById('note-editor').classList.add('active');
+  document.getElementById('note-editor').dataset.pendingCfi = pendingSelection.cfiRange;
+  document.getElementById('note-editor').dataset.pendingText = pendingSelection.text;
+}
+
+function openNoteEditorForAnnotation(id){
+  const ann = allAnnotations.find(a => a.id === id);
+  if(!ann) return;
+  editingAnnotationId = id;
+  document.getElementById('note-quote-text').textContent = ann.text;
+  document.getElementById('note-text').value = ann.note || '';
+  document.getElementById('note-delete-btn').style.display = 'block';
+  document.getElementById('note-editor').classList.add('active');
+}
+
+async function saveCurrentNote(){
+  const text = document.getElementById('note-text').value.trim();
+  if(editingAnnotationId){
+    const ann = allAnnotations.find(a => a.id === editingAnnotationId);
+    ann.note = text;
+    await idbPut('annotations', ann);
+  } else {
+    const editor = document.getElementById('note-editor');
+    const cfiRange = editor.dataset.pendingCfi;
+    const quote = editor.dataset.pendingText;
+    const id = 'note_' + Date.now();
+    const ann = {
+      id, bookId: currentBookId, cfiRange, text: quote,
+      color:'#F2E76B', note: text, type:'note', createdAt: Date.now()
+    };
+    await idbPut('annotations', ann);
+    allAnnotations.push(ann);
+    drawHighlight(ann);
+  }
+  closeNoteEditor();
+  clearSelection();
+}
+
+async function deleteCurrentNote(){
+  if(!editingAnnotationId) return;
+  currentRendition.annotations.remove('hl-'+editingAnnotationId, 'highlight');
+  await idbDelete('annotations', editingAnnotationId);
+  allAnnotations = allAnnotations.filter(a => a.id !== editingAnnotationId);
+  closeNoteEditor();
+  renderNotesList();
+}
+
+function closeNoteEditor(){
+  document.getElementById('note-editor').classList.remove('active');
+  editingAnnotationId = null;
+}
+
+/* ---------------- Notes panel ---------------- */
+function openNotesPanel(){
+  renderNotesList();
+  document.getElementById('notes-panel').classList.add('active');
+}
+function closeNotesPanel(){
+  document.getElementById('notes-panel').classList.remove('active');
+}
+function renderNotesList(){
+  const list = document.getElementById('notes-list');
+  if(allAnnotations.length === 0){
+    list.innerHTML = '<div class="empty-state">尚未畫線或做筆記</div>';
+    return;
+  }
+  list.innerHTML = '';
+  allAnnotations.slice().sort((a,b)=>a.createdAt-b.createdAt).forEach(ann => {
+    const card = document.createElement('div');
+    card.className = 'note-card';
+    card.style.borderLeftColor = ann.color;
+    card.innerHTML = `
+      <div class="quote">"${escapeHtml(ann.text)}"</div>
+      ${ann.note ? `<div class="content">${escapeHtml(ann.note)}</div>` : ''}
+      <span class="jump" onclick="jumpToAnnotation('${ann.cfiRange}')">跳到此段落 →</span>
+    `;
+    list.appendChild(card);
+  });
+}
+function jumpToAnnotation(cfi){
+  closeNotesPanel();
+  currentRendition.display(cfi);
+}
+
+function exportNotesMarkdown(){
+  if(allAnnotations.length === 0){ alert('目前沒有筆記可以匯出'); return; }
+  let md = `# ${currentBookMeta.title} — 筆記匯出\n\n`;
+  allAnnotations.slice().sort((a,b)=>a.createdAt-b.createdAt).forEach(ann => {
+    md += `> ${ann.text}\n\n`;
+    if(ann.note) md += `${ann.note}\n\n`;
+    md += `---\n\n`;
+  });
+  const blob = new Blob([md], {type:'text/markdown'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = currentBookMeta.title + '-筆記.md';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/* ---------------- Settings (theme / font) ---------------- */
+let currentReaderTheme = 'parchment';
+let currentFontSize = 100;
+
+function openSettings(){
+  document.getElementById('settings-panel').classList.add('active');
+  document.getElementById('panel-overlay').classList.add('active');
+}
+function closeSettings(){
+  document.getElementById('settings-panel').classList.remove('active');
+  document.getElementById('panel-overlay').classList.remove('active');
+}
+function applyReaderTheme(theme){
+  currentReaderTheme = theme;
+  if(!currentRendition) return;
+  const themes = {
+    parchment: {body:{'background':'#F3ECDD','color':'#1B2430'}},
+    white: {body:{'background':'#FFFFFF','color':'#1B2430'}},
+    dark: {body:{'background':'#1B2430','color':'#E8DDC6'}}
+  };
+  currentRendition.themes.register('custom', themes[theme]);
+  currentRendition.themes.select('custom');
+}
+function setReaderTheme(theme){
+  applyReaderTheme(theme);
+  idbGet('progress', currentBookId).then(p => {
+    idbPut('progress', Object.assign(p || {bookId:currentBookId}, {theme}));
+  });
+}
+function applyFontSize(size){
+  currentFontSize = size;
+  if(currentRendition) currentRendition.themes.fontSize(size + '%');
+}
+function changeFont(delta){
+  applyFontSize(Math.max(70, Math.min(180, currentFontSize + delta*10)));
+  idbGet('progress', currentBookId).then(p => {
+    idbPut('progress', Object.assign(p || {bookId:currentBookId}, {fontSize: currentFontSize}));
+  });
+}
+</script>
+</body>
+</html>
 
