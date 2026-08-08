@@ -4,8 +4,21 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <title>藏書閣 · 個人電子圖書館</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/epub.js/0.3.93/epub.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js"></script>
+<script>
+// Fallback in case jsdelivr is blocked: try cdnjs
+window.addEventListener('DOMContentLoaded', function(){
+  if(typeof ePub === 'undefined'){
+    var s1 = document.createElement('script');
+    s1.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+    var s2 = document.createElement('script');
+    s2.src = 'https://cdnjs.cloudflare.com/ajax/libs/epub.js/0.3.93/epub.min.js';
+    s1.onload = function(){ document.head.appendChild(s2); };
+    document.head.appendChild(s1);
+  }
+});
+</script>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Literata:ital,wght@0,400;0,600;1,400&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
 
@@ -338,6 +351,13 @@ async function handleImport(e){
   if(!file) return;
   document.getElementById('loading').classList.add('active');
   try{
+    if(typeof ePub === 'undefined'){
+      // give the fallback CDN script a moment to finish loading
+      await new Promise(r => setTimeout(r, 1500));
+    }
+    if(typeof ePub === 'undefined'){
+      throw new Error('電子書引擎尚未載入完成，請確認網路連線後重新整理頁面再試一次');
+    }
     const arrayBuffer = await file.arrayBuffer();
     const tempBook = ePub(arrayBuffer);
     await tempBook.ready;
@@ -689,4 +709,3 @@ function changeFont(delta){
 </script>
 </body>
 </html>
-
